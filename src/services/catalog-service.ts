@@ -29,6 +29,34 @@ export class CatalogService {
     return this.provider.checkLogin(browserSessionId);
   }
 
+  getTakeoverScreenshot(browserSessionId: string) {
+    if (!this.provider.getTakeoverScreenshot) {
+      throw new Error("当前 Provider 不支持人工验证页面。");
+    }
+    return this.provider.getTakeoverScreenshot(browserSessionId);
+  }
+
+  takeoverClick(browserSessionId: string, x: number, y: number) {
+    if (!this.provider.takeoverClick) {
+      throw new Error("当前 Provider 不支持人工验证页面。");
+    }
+    return this.provider.takeoverClick(browserSessionId, x, y);
+  }
+
+  takeoverType(browserSessionId: string, text: string) {
+    if (!this.provider.takeoverType) {
+      throw new Error("当前 Provider 不支持人工验证页面。");
+    }
+    return this.provider.takeoverType(browserSessionId, text);
+  }
+
+  takeoverPress(browserSessionId: string, key: string) {
+    if (!this.provider.takeoverPress) {
+      throw new Error("当前 Provider 不支持人工验证页面。");
+    }
+    return this.provider.takeoverPress(browserSessionId, key);
+  }
+
   closeSession(browserSessionId: string) {
     if (!this.provider.closeSession) return Promise.resolve(false);
     return this.provider.closeSession(browserSessionId);
