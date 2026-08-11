@@ -78,14 +78,16 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
     try {
       return await this.sessions.runExclusive(browserSessionId, async (session) => {
         const authenticated = await this.isAuthenticated(session);
+        const screenshot = await session.page.screenshot({ type: "png", fullPage: false });
         return {
           browserSessionId,
           status: authenticated ? "authenticated" : "login_required",
           expiresAt: new Date(session.expiresAt).toISOString(),
           currentUrl: session.page.url(),
+          screenshotBase64: screenshot.toString("base64"),
           message: authenticated
             ? "淘宝登录成功，现在可以进行实时搜索。"
-            : "尚未检测到淘宝登录，请完成扫码后重试。",
+            : "淘宝登录尚未完成。已附上当前淘宝页面截图，请让用户根据截图完成淘宝官方验证；不要声称已经登录。",
         };
       });
     } catch (error) {
