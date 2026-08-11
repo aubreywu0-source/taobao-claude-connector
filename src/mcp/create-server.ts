@@ -104,7 +104,41 @@ export function createMcpServer(config: AppConfig, catalog: CatalogService): Mcp
     async ({ browser_session_id }) => {
       try {
         const result = await catalog.checkLogin(browser_session_id);
-        return toolResult(result, result.message);
+        const content: Array<
+          | { type: "text"; text: string }
+          | { type: "image"; data: string; mimeType: string }
+        > = [
+          {
+            type: "text",
+            text: `${result.message}\n\n${JSON.stringify(
+              {
+                browserSessionId: result.browserSessionId,
+                status: result.status,
+                expiresAt: result.expiresAt,
+                currentUrl: result.currentUrl,
+              },
+              null,
+              2,
+            )}`,
+          },
+        ];
+        if (result.screenshotBase64) {
+          content.push({
+            type: "image",
+            data: result.screenshotBase64,
+            mimeType: "image/png",
+          });
+        }
+        return {
+          content,
+          structuredContent: {
+            browserSessionId: result.browserSessionId,
+            status: result.status,
+            expiresAt: result.expiresAt,
+            currentUrl: result.currentUrl,
+            message: result.message,
+          },
+        };
       } catch (error) {
         return {
           isError: true,
