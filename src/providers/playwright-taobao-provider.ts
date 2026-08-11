@@ -102,6 +102,37 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
     }
   }
 
+  getTakeoverScreenshot(browserSessionId: string): Promise<Buffer> {
+    return this.sessions.runExclusive(browserSessionId, async (session) => {
+      await this.assertTakeoverAllowed(session);
+      return session.page.screenshot({ type: "png", fullPage: false });
+    });
+  }
+
+  takeoverClick(browserSessionId: string, x: number, y: number): Promise<void> {
+    return this.sessions.runExclusive(browserSessionId, async (session) => {
+      await this.assertTakeoverAllowed(session);
+      await session.page.mouse.click(Math.round(x), Math.round(y));
+      await session.page.waitForTimeout(500);
+    });
+  }
+
+  takeoverType(browserSessionId: string, text: string): Promise<void> {
+    return this.sessions.runExclusive(browserSessionId, async (session) => {
+      await this.assertTakeoverAllowed(session);
+      await session.page.keyboard.insertText(text);
+      await session.page.waitForTimeout(300);
+    });
+  }
+
+  takeoverPress(browserSessionId: string, key: string): Promise<void> {
+    return this.sessions.runExclusive(browserSessionId, async (session) => {
+      await this.assertTakeoverAllowed(session);
+      await session.page.keyboard.press(key);
+      await session.page.waitForTimeout(300);
+    });
+  }
+
   closeSession(browserSessionId: string): Promise<boolean> {
     return this.sessions.close(browserSessionId);
   }
@@ -203,6 +234,21 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
   private async isAuthenticated(session: BrowserSession): Promise<boolean> {
     const cookies = await session.context.cookies([HOME_URL]);
     return hasAuthenticatedTaobaoCookies(cookies);
+  }
+
+  private async assertTakeoverAllowed(session: BrowserSession) {
+    if (await this.isAuthenticated(session)) {
+      throw new Error("淘宝已经登录，人工验证页面已自动关闭。");
+    }
+    const hostname = new URL(session.page.url()).hostname.toLowerCase();
+    const allowed =
+      hostname === "taobao.com" ||
+      hostname.endsWith(".taobao.com") ||
+      hostname === "alibaba.com" ||
+      hostname.endsWith(".alibaba.com") ||
+      hostname === "alicdn.com" ||
+      hostname.endsWith(".alicdn.com");
+    if (!allowed) throw new Error("当前页面不是受信任的淘宝验证页面。");
   }
 
   private async throwIfVerificationRequired(session: BrowserSession) {
