@@ -62,5 +62,6 @@ export type LoginStatusResult = {
   status: "login_required" | "authenticated" | "expired";
   expiresAt?: string;
   currentUrl?: string;
+  screenshotBase64?: string;
   message: string;
 };
