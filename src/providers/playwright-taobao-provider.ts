@@ -29,6 +29,20 @@ type ExtractedCard = {
   imageUrl?: string;
 };
 
+type CookieLike = {
+  name: string;
+  value: string;
+};
+
+export function hasAuthenticatedTaobaoCookies(cookies: readonly CookieLike[]): boolean {
+  // cookie2 and _tb_token_ are also issued to anonymous visitors, so they must
+  // never be treated as proof that a Taobao account is signed in.
+  const identityCookieNames = new Set(["tracknick", "lgc", "sn", "_nk_"]);
+  return cookies.some(
+    (cookie) => identityCookieNames.has(cookie.name) && cookie.value.trim().length > 0,
+  );
+}
+
 export class PlaywrightTaobaoProvider implements CatalogProvider {
   readonly name = "playwright" as const;
   private readonly sessions: BrowserSessionManager;
@@ -186,17 +200,7 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
 
   private async isAuthenticated(session: BrowserSession): Promise<boolean> {
     const cookies = await session.context.cookies([HOME_URL]);
-    const authenticatedCookieNames = new Set(["tracknick", "lgc", "cookie2", "_tb_token_"]);
-    const cookieEvidence = cookies.filter(
-      (cookie) => authenticatedCookieNames.has(cookie.name) && cookie.value.length > 3,
-    ).length;
-    if (cookieEvidence >= 2) return true;
-
-    if (!session.page.url().includes("login.taobao.com")) {
-      const pageText = await session.page.locator("body").innerText({ timeout: 3_000 }).catch(() => "");
-      return pageText.length > 0 && !pageText.includes("亲，请登录");
-    }
-    return false;
+    return hasAuthenticatedTaobaoCookies(cookies);
   }
 
   private async throwIfVerificationRequired(session: BrowserSession) {
