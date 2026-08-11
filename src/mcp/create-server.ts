@@ -10,7 +10,11 @@ function toolResult(data: unknown, summary: string) {
   };
 }
 
-export function createMcpServer(config: AppConfig, catalog: CatalogService): McpServer {
+export function createMcpServer(
+  config: AppConfig,
+  catalog: CatalogService,
+  publicBaseUrl?: string,
+): McpServer {
   const server = new McpServer({
     name: "taobao-shopping-connector",
     version: "0.2.0",
@@ -53,6 +57,9 @@ export function createMcpServer(config: AppConfig, catalog: CatalogService): Mcp
     async () => {
       try {
         const result = await catalog.startLogin();
+        const takeoverUrl = publicBaseUrl
+          ? `${publicBaseUrl}${config.MCP_PATH}/takeover/${encodeURIComponent(result.browserSessionId)}`
+          : undefined;
         const content: Array<
           | { type: "text"; text: string }
           | { type: "image"; data: string; mimeType: string }
@@ -62,6 +69,7 @@ export function createMcpServer(config: AppConfig, catalog: CatalogService): Mcp
             text: [
               `浏览器会话：${result.browserSessionId}`,
               `状态：${result.status}`,
+              ...(takeoverUrl ? [`人工验证页面：${takeoverUrl}`] : []),
               ...result.instructions,
             ].join("\n"),
           },
@@ -80,6 +88,7 @@ export function createMcpServer(config: AppConfig, catalog: CatalogService): Mcp
             status: result.status,
             expiresAt: result.expiresAt,
             instructions: result.instructions,
+            takeoverUrl,
           },
         };
       } catch (error) {
@@ -104,6 +113,9 @@ export function createMcpServer(config: AppConfig, catalog: CatalogService): Mcp
     async ({ browser_session_id }) => {
       try {
         const result = await catalog.checkLogin(browser_session_id);
+        const takeoverUrl = publicBaseUrl
+          ? `${publicBaseUrl}${config.MCP_PATH}/takeover/${encodeURIComponent(result.browserSessionId)}`
+          : undefined;
         const content: Array<
           | { type: "text"; text: string }
           | { type: "image"; data: string; mimeType: string }
@@ -116,6 +128,7 @@ export function createMcpServer(config: AppConfig, catalog: CatalogService): Mcp
                 status: result.status,
                 expiresAt: result.expiresAt,
                 currentUrl: result.currentUrl,
+                takeoverUrl,
               },
               null,
               2,
@@ -137,6 +150,7 @@ export function createMcpServer(config: AppConfig, catalog: CatalogService): Mcp
             expiresAt: result.expiresAt,
             currentUrl: result.currentUrl,
             message: result.message,
+            takeoverUrl,
           },
         };
       } catch (error) {
