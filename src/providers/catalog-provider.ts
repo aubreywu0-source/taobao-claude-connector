@@ -13,5 +13,9 @@ export interface CatalogProvider {
   getProducts(productIds: string[], browserSessionId?: string): Promise<Product[]>;
   startLogin?(): Promise<LoginStartResult>;
   checkLogin?(browserSessionId: string): Promise<LoginStatusResult>;
+  getTakeoverScreenshot?(browserSessionId: string): Promise<Buffer>;
+  takeoverClick?(browserSessionId: string, x: number, y: number): Promise<void>;
+  takeoverType?(browserSessionId: string, text: string): Promise<void>;
+  takeoverPress?(browserSessionId: string, key: string): Promise<void>;
   closeSession?(browserSessionId: string): Promise<boolean>;
 }
