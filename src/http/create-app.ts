@@ -4,6 +4,22 @@ import type { NextFunction, Request, Response } from "express";
 import type { AppConfig } from "../config.js";
 import { createMcpServer } from "../mcp/create-server.js";
 import type { CatalogService } from "../services/catalog-service.js";
+import { takeoverPageHtml } from "./takeover-page.js";
+
+const browserSessionIdPattern = /^[A-Za-z0-9_-]{32}$/u;
+
+function validSessionId(value: string) {
+  return browserSessionIdPattern.test(value);
+}
+
+function sessionIdFrom(req: Request) {
+  return String((req.params as Record<string, string | undefined>).browserSessionId ?? "");
+}
+
+function sendTakeoverError(res: Response, error: unknown) {
+  const message = error instanceof Error ? error.message : "人工验证页面暂时不可用";
+  res.status(404).type("text/plain").send(message);
+}
 
 function requireBearerToken(config: AppConfig) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -21,14 +37,104 @@ export function createApp(config: AppConfig, catalog: CatalogService) {
   const app = createMcpExpressApp({ host: "0.0.0.0" });
 
   app.disable("x-powered-by");
+  app.set("trust proxy", 1);
   app.get("/health", (_req, res) => {
     res.json({ ok: true, service: "taobao-claude-connector", version: "0.2.0" });
   });
 
   const auth = requireBearerToken(config);
 
+  const takeoverPath = `${config.MCP_PATH}/takeover/:browserSessionId`;
+  app.get(takeoverPath, (req, res) => {
+    const browserSessionId = sessionIdFrom(req);
+    if (!validSessionId(browserSessionId)) {
+      res.status(404).send("not found");
+      return;
+    }
+    res
+      .set({
+        "Cache-Control": "no-store",
+        "Content-Security-Policy":
+          "default-src 'none'; img-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
+        "Referrer-Policy": "no-referrer",
+        "X-Frame-Options": "DENY",
+      })
+      .type("html")
+      .send(takeoverPageHtml);
+  });
+
+  app.get(`${takeoverPath}/screenshot`, async (req, res) => {
+    const browserSessionId = sessionIdFrom(req);
+    if (!validSessionId(browserSessionId)) {
+      res.status(404).send("not found");
+      return;
+    }
+    try {
+      const screenshot = await catalog.getTakeoverScreenshot(browserSessionId);
+      res.set("Cache-Control", "no-store").type("png").send(screenshot);
+    } catch (error) {
+      sendTakeoverError(res, error);
+    }
+  });
+
+  app.post(`${takeoverPath}/click`, async (req, res) => {
+    const browserSessionId = sessionIdFrom(req);
+    const x = Number(req.body?.x);
+    const y = Number(req.body?.y);
+    if (
+      !validSessionId(browserSessionId) ||
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      x < 0 ||
+      x > 1280 ||
+      y < 0 ||
+      y > 900
+    ) {
+      res.status(400).json({ error: "invalid input" });
+      return;
+    }
+    try {
+      await catalog.takeoverClick(browserSessionId, x, y);
+      res.json({ ok: true });
+    } catch (error) {
+      sendTakeoverError(res, error);
+    }
+  });
+
+  app.post(`${takeoverPath}/type`, async (req, res) => {
+    const browserSessionId = sessionIdFrom(req);
+    const text = typeof req.body?.text === "string" ? req.body.text : "";
+    if (!validSessionId(browserSessionId) || text.length < 1 || text.length > 128) {
+      res.status(400).json({ error: "invalid input" });
+      return;
+    }
+    try {
+      await catalog.takeoverType(browserSessionId, text);
+      res.json({ ok: true });
+    } catch (error) {
+      sendTakeoverError(res, error);
+    }
+  });
+
+  app.post(`${takeoverPath}/key`, async (req, res) => {
+    const browserSessionId = sessionIdFrom(req);
+    const key = typeof req.body?.key === "string" ? req.body.key : "";
+    if (!validSessionId(browserSessionId) || !new Set(["Enter", "Tab", "Backspace", "Escape"]).has(key)) {
+      res.status(400).json({ error: "invalid input" });
+      return;
+    }
+    try {
+      await catalog.takeoverPress(browserSessionId, key);
+      res.json({ ok: true });
+    } catch (error) {
+      sendTakeoverError(res, error);
+    }
+  });
+
   app.post(config.MCP_PATH, auth, async (req, res) => {
-    const server = createMcpServer(config, catalog);
+    const host = req.get("host");
+    const publicBaseUrl = config.PUBLIC_BASE_URL || (host ? `${req.protocol}://${host}` : undefined);
+    const server = createMcpServer(config, catalog, publicBaseUrl?.replace(/\/$/u, ""));
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
