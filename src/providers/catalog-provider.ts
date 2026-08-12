@@ -1,4 +1,6 @@
 import type {
+  AddToCartInput,
+  AddToCartResult,
   LoginStartResult,
   LoginStatusResult,
   Product,
@@ -11,6 +13,7 @@ export interface CatalogProvider {
   search(input: SearchProductsInput): Promise<SearchProductsResult>;
   getProduct(productId: string, browserSessionId?: string): Promise<Product | null>;
   getProducts(productIds: string[], browserSessionId?: string): Promise<Product[]>;
+  addToCart?(input: AddToCartInput): Promise<AddToCartResult>;
   startLogin?(): Promise<LoginStartResult>;
   checkLogin?(browserSessionId: string): Promise<LoginStatusResult>;
   getTakeoverScreenshot?(browserSessionId: string): Promise<Buffer>;

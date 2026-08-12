@@ -17,7 +17,7 @@ export function createMcpServer(
 ): McpServer {
   const server = new McpServer({
     name: "taobao-shopping-connector",
-    version: "0.3.0",
+    version: "0.4.0",
     title: "淘宝购物助手",
   });
 
@@ -33,14 +33,21 @@ export function createMcpServer(
       toolResult(
         {
           ok: true,
-          version: "0.3.0",
+          version: "0.4.0",
           provider: config.TAOBAO_PROVIDER,
           mockData: config.TAOBAO_PROVIDER === "mock",
           taobaoLogin: config.TAOBAO_PROVIDER === "playwright" ? "available" : "not_required",
           capabilities:
             config.TAOBAO_PROVIDER === "playwright"
-              ? ["qr_login", "mtop_live_search", "product_details", "compare", "close_session"]
-              : ["search", "product_details", "compare"],
+              ? [
+                  "qr_login",
+                  "mtop_live_search",
+                  "product_details",
+                  "compare",
+                  "add_to_cart",
+                  "close_session",
+                ]
+              : ["search", "product_details", "compare", "mock_add_to_cart"],
         },
         "淘宝 Connector 正常运行。",
       ),
@@ -281,6 +288,56 @@ export function createMcpServer(
         };
       }
       return toolResult(comparison, `已对比 ${comparison.products.length} 个商品。`);
+    },
+  );
+
+  server.registerTool(
+    "add_to_taobao_cart",
+    {
+      title: "加入淘宝购物车",
+      description:
+        "把已搜索到的商品直接加入当前账号的淘宝购物车。可以按 preferred_options 选择规格；未提供时会选择页面上的第一个可用规格。此工具会修改购物车，但绝不会下单、提交订单或付款。",
+      inputSchema: {
+        browser_session_id: z
+          .string()
+          .min(20)
+          .optional()
+          .describe("真实淘宝 Provider 的已登录浏览器会话 ID"),
+        product_id: z.string().min(1).describe("搜索工具返回的商品 ID"),
+        preferred_options: z
+          .array(z.string().min(1).max(80))
+          .max(10)
+          .optional()
+          .describe("想要的颜色、尺码、套餐等规格；例如 [\"黑色\", \"M\"]"),
+        quantity: z.number().int().min(1).max(10).default(1),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
+    },
+    async ({ browser_session_id, product_id, preferred_options, quantity }) => {
+      try {
+        const result = await catalog.addToCart({
+          browserSessionId: browser_session_id,
+          productId: product_id,
+          preferredOptions: preferred_options,
+          quantity,
+        });
+        return toolResult(result, `已将“${result.title}”加入购物车；没有下单或付款。`);
+      } catch (error) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: error instanceof Error ? error.message : "加入淘宝购物车失败",
+            },
+          ],
+        };
+      }
     },
   );
 

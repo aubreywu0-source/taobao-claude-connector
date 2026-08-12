@@ -23,4 +23,19 @@ describe("CatalogService", () => {
     const result = await service.compare(["mock-dress-001", "missing"]);
     expect(result).toBeNull();
   });
+
+  it("adds a product to the mock cart", async () => {
+    const result = await service.addToCart({
+      productId: "mock-dress-001",
+      preferredOptions: ["奶油白", "M"],
+      quantity: 2,
+    });
+    expect(result).toMatchObject({
+      provider: "mock",
+      mockData: true,
+      added: true,
+      productId: "mock-dress-001",
+      quantity: 2,
+    });
+  });
 });

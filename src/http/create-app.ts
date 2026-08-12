@@ -40,8 +40,8 @@ export function createApp(config: AppConfig, catalog: CatalogService) {
   app.set("trust proxy", 1);
   app.get("/health", (_req, res) => {
     // This version is intentionally explicit so deployment checks can confirm
-    // Railway has switched traffic to the MTOP search release.
-    res.json({ ok: true, service: "taobao-claude-connector", version: "0.3.0" });
+    // Railway has switched traffic to the autonomous-cart release.
+    res.json({ ok: true, service: "taobao-claude-connector", version: "0.4.0" });
   });
 
   const auth = requireBearerToken(config);

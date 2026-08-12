@@ -1,4 +1,6 @@
 import type {
+  AddToCartInput,
+  AddToCartResult,
   Product,
   SearchProductsInput,
   SearchProductsResult,
@@ -182,6 +184,21 @@ export class MockTaobaoProvider implements CatalogProvider {
       const product = index.get(id);
       return product ? [product] : [];
     });
+  }
+
+  async addToCart(input: AddToCartInput): Promise<AddToCartResult> {
+    const product = products.find((item) => item.id === input.productId);
+    if (!product) throw new Error(`找不到商品：${input.productId}`);
+    return {
+      provider: "mock",
+      mockData: true,
+      added: true,
+      productId: product.id,
+      title: product.title,
+      quantity: input.quantity ?? 1,
+      selectedOptions: input.preferredOptions ?? [],
+      message: "模拟环境已演示加入购物车；没有修改真实淘宝购物车。",
+    };
   }
 }
 

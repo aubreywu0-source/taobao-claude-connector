@@ -1,8 +1,8 @@
 # 淘宝 Claude Chat Connector
 
-一个面向 Claude 网页端、Claude Desktop Chat 和 Claude 手机端的远程 MCP Connector。它可以启动真实浏览器、显示淘宝扫码登录页面，并在登录后搜索、读取和对比实时淘宝商品。
+一个面向 Claude 网页端、Claude Desktop Chat 和 Claude 手机端的远程 MCP Connector。它可以启动真实浏览器、显示淘宝扫码登录页面，并在登录后搜索、读取、对比实时淘宝商品和加入购物车。
 
-## 当前版本：0.3.0
+## 当前版本：0.4.0
 
 已实现：
 
@@ -11,6 +11,7 @@
 - 淘宝扫码登录截图与登录状态检查；
 - 登录后通过淘宝 MTOP 搜索数据读取实时商品，不解析动态搜索页；
 - 商品详情读取与候选商品对比；
+- 在商品页自动选择可用规格并加入真实淘宝购物车；
 - 独立会话 ID、自动过期与手动关闭；
 - 确定性的模拟 Provider 和自动化测试；
 - 含 Chromium 的部署 Docker 镜像。
@@ -20,7 +21,7 @@
 - 淘宝仍可能调整 MTOP 返回字段，需要用真实登录会话进行回归测试；
 - 淘宝可能要求滑动或其他人工安全验证，本项目不会绕过验证码；
 - 当前浏览器会话依靠进程内会话表，适合单实例个人测试；
-- 还没有 OAuth 用户映射、MCP App 商品卡片、购物车或订单功能；
+- 还没有 OAuth 用户映射、MCP App 商品卡片或订单功能；
 - 不会自动提交订单、修改地址或付款。
 
 ## 本地运行
@@ -55,6 +56,7 @@ npm run check
 | `search_taobao_products` | 使用真实登录会话搜索淘宝 | 否 |
 | `get_taobao_product` | 打开并读取商品详情 | 否 |
 | `compare_taobao_products` | 对比 2–8 个候选商品 | 否 |
+| `add_to_taobao_cart` | 自动选择规格并加入购物车；不下单、不付款 | 是，仅购物车 |
 | `close_taobao_session` | 关闭服务器中的浏览器会话 | 否 |
 
 ## 实际使用流程
@@ -65,7 +67,8 @@ npm run check
 4. 用淘宝 App 扫码。同一部手机上可以先保存截图，再从淘宝扫一扫的相册中识别。
 5. Claude 调用 `check_taobao_login`。
 6. 登录成功后，Claude 把 `browser_session_id` 传给搜索工具；搜索请求在登录浏览器中调用淘宝 MTOP，不再打开容易白屏或触发滑块的搜索页。
-7. 使用完毕后调用 `close_taobao_session`。
+7. 需要时，Claude 调用 `add_to_taobao_cart` 直接把选中的商品加入购物车。
+8. 使用完毕后调用 `close_taobao_session`。
 
 浏览器会话默认 60 分钟无操作后过期。可使用 `BROWSER_SESSION_TTL_MINUTES` 调整。
 

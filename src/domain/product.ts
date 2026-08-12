@@ -53,6 +53,25 @@ export type ProductComparison = {
   };
 };
 
+export type AddToCartInput = {
+  browserSessionId?: string;
+  productId: string;
+  preferredOptions?: string[];
+  quantity?: number;
+};
+
+export type AddToCartResult = {
+  provider: "mock" | "playwright";
+  mockData: boolean;
+  added: boolean;
+  productId: string;
+  title: string;
+  quantity: number;
+  selectedOptions: string[];
+  cartUrl?: string;
+  message: string;
+};
+
 export type LoginStartResult = {
   browserSessionId: string;
   status: "login_required" | "authenticated";

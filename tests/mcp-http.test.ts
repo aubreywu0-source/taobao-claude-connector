@@ -52,6 +52,7 @@ describe("Remote MCP HTTP endpoint", () => {
       "search_taobao_products",
       "get_taobao_product",
       "compare_taobao_products",
+      "add_to_taobao_cart",
       "close_taobao_session",
     ]);
   });
@@ -66,6 +67,23 @@ describe("Remote MCP HTTP endpoint", () => {
       provider: "mock",
       mockData: true,
       total: 2,
+    });
+  });
+
+  it("adds a searched product to the mock cart through MCP", async () => {
+    const result = await client.callTool({
+      name: "add_to_taobao_cart",
+      arguments: {
+        product_id: "mock-dress-001",
+        preferred_options: ["奶油白", "M"],
+        quantity: 1,
+      },
+    });
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      provider: "mock",
+      added: true,
+      productId: "mock-dress-001",
     });
   });
 });

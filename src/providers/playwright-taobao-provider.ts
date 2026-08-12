@@ -1,5 +1,7 @@
 import type { AppConfig } from "../config.js";
 import type {
+  AddToCartInput,
+  AddToCartResult,
   LoginStartResult,
   LoginStatusResult,
   Product,
@@ -235,6 +237,83 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
     });
   }
 
+  async addToCart(input: AddToCartInput): Promise<AddToCartResult> {
+    if (!input.browserSessionId) {
+      throw new Error("加入真实淘宝购物车需要 browser_session_id。请先登录并搜索商品。");
+    }
+    const quantity = Math.max(1, Math.min(input.quantity ?? 1, 10));
+    return this.sessions.runExclusive(input.browserSessionId, async (session) => {
+      const cookies = await session.context.cookies();
+      if (!hasAuthenticatedTaobaoCookies(cookies)) {
+        throw new Error("淘宝尚未登录。请先扫码并完成淘宝官方验证。");
+      }
+      const product = session.products.get(input.productId);
+      if (!product) {
+        throw new Error("当前会话里找不到这个商品。请先搜索商品，再把搜索结果中的 product_id 加入购物车。");
+      }
+
+      await session.page.goto(product.url, { waitUntil: "domcontentloaded", timeout: 45_000 });
+      await session.page.waitForTimeout(2_000);
+      await this.throwIfVerificationRequired(session);
+
+      const selectedOptions: string[] = [];
+      for (const option of input.preferredOptions ?? []) {
+        if (await this.clickVisibleExactText(session, option)) selectedOptions.push(option);
+      }
+      const automaticallySelected = await this.selectFirstAvailableSkuOptions(session);
+      for (const option of automaticallySelected) {
+        if (!selectedOptions.includes(option)) selectedOptions.push(option);
+      }
+      await this.setQuantity(session, quantity);
+
+      const cartResponsePromise = session.page
+        .waitForResponse(
+          (response) => /(?:addbag|addcart|cart[._/-]?add|add[._/-]?cart)/iu.test(response.url()),
+          { timeout: 12_000 },
+        )
+        .catch(() => null);
+      const clicked = await this.clickAddToCart(session);
+      if (!clicked) {
+        throw new Error("商品页没有找到“加入购物车”按钮，可能是商品已下架或页面结构发生变化。");
+      }
+
+      const cartResponse = await cartResponsePromise;
+      await session.page.waitForTimeout(1_200);
+      await this.throwIfVerificationRequired(session);
+      const pageText = await session.page.locator("body").innerText({ timeout: 5_000 }).catch(() => "");
+      const requiresOption = pageText.match(/请选择[^\n，。]{1,30}/u)?.[0];
+      if (requiresOption) {
+        throw new Error(`${requiresOption}。请告诉 Claude 需要的规格后再试。`);
+      }
+
+      let responseConfirmed = false;
+      if (cartResponse?.ok()) {
+        const responseText = await cartResponse.text().catch(() => "");
+        responseConfirmed =
+          /SUCCESS|调用成功|"success"\s*:\s*true|"code"\s*:\s*"?0"?/iu.test(responseText) &&
+          !/FAIL_SYS|调用失败|"success"\s*:\s*false/iu.test(responseText);
+      }
+      const pageConfirmed = /加入购物车成功|已加入购物车|添加成功|成功加入购物车|去购物车结算/u.test(
+        pageText,
+      );
+      if (!responseConfirmed && !pageConfirmed) {
+        throw new Error("淘宝页面没有确认加入购物车成功。Connector 已停止，避免误报；请稍后重试。");
+      }
+
+      return {
+        provider: "playwright",
+        mockData: false,
+        added: true,
+        productId: product.id,
+        title: product.title,
+        quantity,
+        selectedOptions,
+        cartUrl: "https://cart.taobao.com/cart.htm",
+        message: "商品已加入淘宝购物车；没有下单，也没有付款。",
+      };
+    });
+  }
+
   private async openQrLogin(session: BrowserSession) {
     const qrText = session.page.getByText("扫码登录", { exact: false }).first();
     if (await qrText.isVisible({ timeout: 3_000 })) await qrText.click();
@@ -277,6 +356,110 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
     if (/安全验证|滑动验证|请输入验证码|访问过于频繁/u.test(text)) {
       throw new Error("淘宝要求人工完成安全验证。请稍后重试；Connector 不会绕过验证码。 ");
     }
+  }
+
+  private async clickVisibleExactText(session: BrowserSession, text: string): Promise<boolean> {
+    const candidates = await session.page.getByText(text, { exact: true }).all();
+    for (const candidate of candidates) {
+      if (!(await candidate.isVisible().catch(() => false))) continue;
+      if (!(await candidate.isEnabled().catch(() => false))) continue;
+      await candidate.click({ timeout: 4_000 }).catch(() => undefined);
+      await session.page.waitForTimeout(250);
+      return true;
+    }
+    return false;
+  }
+
+  private selectFirstAvailableSkuOptions(session: BrowserSession): Promise<string[]> {
+    return session.page.evaluate(() => {
+      const visible = (element: Element) => {
+        const html = element as HTMLElement;
+        const style = getComputedStyle(html);
+        const rect = html.getBoundingClientRect();
+        return style.display !== "none" && style.visibility !== "hidden" && rect.width > 2 && rect.height > 2;
+      };
+      const unavailable = (element: Element) => {
+        const value = `${element.className} ${element.getAttribute("aria-disabled") ?? ""}`.toLowerCase();
+        return /disabled|soldout|sold-out|unavailable|disable|item-dashed/u.test(value);
+      };
+      const selected = (element: Element) => {
+        const value = `${element.className} ${element.getAttribute("aria-checked") ?? ""}`.toLowerCase();
+        return /selected|active|checked|current|true/u.test(value);
+      };
+
+      const groupSelectors = [
+        ".tb-prop",
+        ".J_Prop",
+        "[class*='skuItemWrapper']",
+        "[class*='sku-item-wrapper']",
+        "[class*='skuProp']",
+        "[class*='sku-prop']",
+        "[data-property]",
+      ].join(",");
+      const optionSelector = [
+        "li",
+        "button",
+        "[role='radio']",
+        "[data-value]",
+        "[class*='valueItem']",
+        "[class*='value-item']",
+      ].join(",");
+      const chosen: string[] = [];
+      const signatures = new Set<string>();
+      for (const group of Array.from(document.querySelectorAll(groupSelectors))) {
+        if (!visible(group)) continue;
+        const options = Array.from(group.querySelectorAll(optionSelector)).filter(
+          (element) => visible(element) && !unavailable(element),
+        );
+        if (options.length < 1 || options.length > 40) continue;
+        const signature = options
+          .slice(0, 8)
+          .map((element) => element.textContent?.trim() ?? "")
+          .join("|");
+        if (!signature || signatures.has(signature)) continue;
+        signatures.add(signature);
+        if (options.some(selected)) continue;
+        const option = options[0] as HTMLElement;
+        const label = option.innerText.trim().replace(/\s+/gu, " ").slice(0, 80);
+        option.click();
+        if (label) chosen.push(label);
+      }
+      return chosen.slice(0, 8);
+    });
+  }
+
+  private async setQuantity(session: BrowserSession, quantity: number): Promise<void> {
+    if (quantity === 1) return;
+    const selectors = [
+      "input[type='number']",
+      "[class*='quantity'] input",
+      "[class*='Quantity'] input",
+      "[class*='amount'] input",
+      "[class*='count'] input",
+    ];
+    for (const selector of selectors) {
+      const candidates = await session.page.locator(selector).all();
+      for (const candidate of candidates) {
+        if (!(await candidate.isVisible().catch(() => false))) continue;
+        if (!(await candidate.isEnabled().catch(() => false))) continue;
+        await candidate.fill(String(quantity));
+        await candidate.press("Tab").catch(() => undefined);
+        return;
+      }
+    }
+    throw new Error(`商品页无法可靠设置数量 ${quantity}。请改为加入 1 件，之后在购物车中调整。`);
+  }
+
+  private async clickAddToCart(session: BrowserSession): Promise<boolean> {
+    const roleCandidates = await session.page.getByRole("button", { name: /加入购物车/u }).all();
+    const textCandidates = await session.page.getByText("加入购物车", { exact: true }).all();
+    for (const candidate of [...roleCandidates, ...textCandidates]) {
+      if (!(await candidate.isVisible().catch(() => false))) continue;
+      if (!(await candidate.isEnabled().catch(() => false))) continue;
+      await candidate.click({ timeout: 5_000 });
+      return true;
+    }
+    return false;
   }
 
   private async waitForSearchResults(session: BrowserSession, timeout: number) {

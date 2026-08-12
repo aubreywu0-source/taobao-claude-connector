@@ -1,4 +1,5 @@
 import type {
+  AddToCartInput,
   ProductComparison,
   SearchProductsInput,
 } from "../domain/product.js";
@@ -13,6 +14,13 @@ export class CatalogService {
 
   getProduct(productId: string, browserSessionId?: string) {
     return this.provider.getProduct(productId, browserSessionId);
+  }
+
+  addToCart(input: AddToCartInput) {
+    if (!this.provider.addToCart) {
+      throw new Error("当前 Provider 不支持加入购物车。");
+    }
+    return this.provider.addToCart(input);
   }
 
   startLogin() {
