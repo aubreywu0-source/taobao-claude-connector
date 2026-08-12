@@ -37,6 +37,10 @@ export type SearchProductsResult = {
   total: number;
   products: Product[];
   notes: string[];
+  currentUrl?: string;
+  pageTitle?: string;
+  pageTextPreview?: string;
+  screenshotBase64?: string;
 };
 
 export type ProductComparison = {
