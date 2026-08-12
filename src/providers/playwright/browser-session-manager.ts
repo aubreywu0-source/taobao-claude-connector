@@ -30,6 +30,11 @@ export class BrowserSessionManager {
   }
 
   async create(): Promise<BrowserSession> {
+    // This connector is intentionally single-user. Closing stale sessions before
+    // launching a new Chromium instance keeps Railway's small memory allowance
+    // from accumulating several full browser processes.
+    await Promise.all([...this.sessions.keys()].map((id) => this.close(id)));
+
     const id = randomBytes(24).toString("base64url");
     const userDataDir = path.resolve(this.config.BROWSER_DATA_DIR, id);
     const context = await chromium.launchPersistentContext(userDataDir, {
@@ -39,6 +44,12 @@ export class BrowserSessionManager {
       locale: "zh-CN",
       timezoneId: "Asia/Shanghai",
       extraHTTPHeaders: { "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.7" },
+      args: [
+        "--disable-dev-shm-usage",
+        "--no-sandbox",
+        "--disable-setuid-sandbox",
+        "--renderer-process-limit=4",
+      ],
     });
     const page = context.pages()[0] ?? (await context.newPage());
     const session: BrowserSession = {
