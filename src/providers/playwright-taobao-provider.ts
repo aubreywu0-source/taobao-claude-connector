@@ -117,6 +117,28 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
     });
   }
 
+  takeoverDrag(
+    browserSessionId: string,
+    points: Array<{ x: number; y: number; delayMs: number }>,
+  ): Promise<void> {
+    return this.sessions.runExclusive(browserSessionId, async (session) => {
+      await this.assertTakeoverAllowed(session);
+      const first = points[0];
+      if (!first) throw new Error("没有收到拖动轨迹。");
+      await session.page.mouse.move(first.x, first.y);
+      await session.page.mouse.down();
+      try {
+        for (const point of points.slice(1)) {
+          await session.page.waitForTimeout(Math.max(0, Math.min(point.delayMs, 150)));
+          await session.page.mouse.move(point.x, point.y);
+        }
+      } finally {
+        await session.page.mouse.up();
+      }
+      await session.page.waitForTimeout(1_000);
+    });
+  }
+
   takeoverType(browserSessionId: string, text: string): Promise<void> {
     return this.sessions.runExclusive(browserSessionId, async (session) => {
       await this.assertTakeoverAllowed(session);
