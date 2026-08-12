@@ -7,7 +7,7 @@ export const takeoverPageHtml = `<!doctype html>
   <style>
     *{box-sizing:border-box}body{margin:0;background:#f5f5f5;color:#222;font-family:system-ui,-apple-system,sans-serif}
     main{max-width:900px;margin:auto;padding:12px}.notice{background:#fff7e8;border:1px solid #ffd591;border-radius:10px;padding:12px;margin-bottom:10px}
-    #screen{display:block;width:100%;height:auto;background:white;border:1px solid #ddd;border-radius:10px;touch-action:manipulation}
+    #screen{display:block;width:100%;height:auto;background:white;border:1px solid #ddd;border-radius:10px;touch-action:none;user-select:none;-webkit-user-drag:none}
     .controls{position:sticky;bottom:0;background:#fff;padding:10px;margin-top:10px;border-radius:10px;box-shadow:0 -2px 12px #0002}
     .row{display:flex;gap:8px}input{flex:1;min-width:0;font-size:18px;padding:12px;border:1px solid #bbb;border-radius:8px}
     button{font-size:16px;padding:11px 14px;border:0;border-radius:8px;background:#ff5000;color:#fff}.secondary{background:#555}
@@ -24,10 +24,14 @@ export const takeoverPageHtml = `<!doctype html>
 </main>
 <script>
   const screen=document.getElementById('screen'),input=document.getElementById('text'),status=document.getElementById('status');
-  let busy=false;
-  function refresh(){if(!busy)screen.src=location.pathname+'/screenshot?t='+Date.now()}
+  let busy=false,dragging=false,points=[],lastTime=0;
+  function refresh(){if(!busy&&!dragging)screen.src=location.pathname+'/screenshot?t='+Date.now()}
   async function send(path,body){busy=true;status.textContent='正在操作…';try{const r=await fetch(location.pathname+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw new Error(await r.text());status.textContent='操作完成';}catch(e){status.textContent='操作失败：'+e.message;}finally{busy=false;setTimeout(refresh,300)}}
-  screen.addEventListener('click',e=>{const r=screen.getBoundingClientRect();send('/click',{x:(e.clientX-r.left)*1280/r.width,y:(e.clientY-r.top)*900/r.height})});
+  function point(e,delayMs=0){const r=screen.getBoundingClientRect();return{x:(e.clientX-r.left)*1280/r.width,y:(e.clientY-r.top)*900/r.height,delayMs}}
+  screen.addEventListener('pointerdown',e=>{e.preventDefault();dragging=true;points=[point(e)];lastTime=performance.now();screen.setPointerCapture(e.pointerId);status.textContent='正在记录你的拖动…'});
+  screen.addEventListener('pointermove',e=>{if(!dragging)return;e.preventDefault();const now=performance.now(),p=point(e,now-lastTime),prev=points[points.length-1];if(!prev||Math.hypot(p.x-prev.x,p.y-prev.y)>3){points.push(p);lastTime=now}});
+  screen.addEventListener('pointerup',e=>{if(!dragging)return;e.preventDefault();const now=performance.now();points.push(point(e,now-lastTime));dragging=false;const first=points[0],last=points[points.length-1],distance=Math.hypot(last.x-first.x,last.y-first.y);if(distance<8)send('/click',{x:last.x,y:last.y});else send('/drag',{points:points.slice(0,120)})});
+  screen.addEventListener('pointercancel',()=>{dragging=false;points=[];refresh()});
   document.getElementById('type').addEventListener('click',()=>{const text=input.value;if(text){send('/type',{text});input.value=''}});
   document.getElementById('enter').addEventListener('click',()=>send('/key',{key:'Enter'}));
   input.addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('type').click()});
