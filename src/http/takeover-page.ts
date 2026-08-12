@@ -24,14 +24,16 @@ export const takeoverPageHtml = `<!doctype html>
 </main>
 <script>
   const screen=document.getElementById('screen'),input=document.getElementById('text'),status=document.getElementById('status');
-  let busy=false,dragging=false,points=[],lastTime=0;
-  function refresh(){if(!busy&&!dragging)screen.src=location.pathname+'/screenshot?t='+Date.now()}
+  let busy=false,pointerActive=false,dragMode=false,points=[],lastTime=0,startClientX=0,startClientY=0;
+  function refresh(){if(!busy&&!pointerActive)screen.src=location.pathname+'/screenshot?t='+Date.now()}
   async function send(path,body){busy=true;status.textContent='正在操作…';try{const r=await fetch(location.pathname+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw new Error(await r.text());status.textContent='操作完成';}catch(e){status.textContent='操作失败：'+e.message;}finally{busy=false;setTimeout(refresh,300)}}
   function point(e,delayMs=0){const r=screen.getBoundingClientRect();return{x:(e.clientX-r.left)*1280/r.width,y:(e.clientY-r.top)*900/r.height,delayMs}}
-  screen.addEventListener('pointerdown',e=>{e.preventDefault();dragging=true;points=[point(e)];lastTime=performance.now();screen.setPointerCapture(e.pointerId);status.textContent='正在记录你的拖动…'});
-  screen.addEventListener('pointermove',e=>{if(!dragging)return;e.preventDefault();const now=performance.now(),p=point(e,now-lastTime),prev=points[points.length-1];if(!prev||Math.hypot(p.x-prev.x,p.y-prev.y)>3){points.push(p);lastTime=now}});
-  screen.addEventListener('pointerup',e=>{if(!dragging)return;e.preventDefault();const now=performance.now();points.push(point(e,now-lastTime));dragging=false;const first=points[0],last=points[points.length-1],distance=Math.hypot(last.x-first.x,last.y-first.y);if(distance<8)send('/click',{x:last.x,y:last.y});else send('/drag',{points:points.slice(0,120)})});
-  screen.addEventListener('pointercancel',()=>{dragging=false;points=[];refresh()});
+  screen.addEventListener('pointerdown',e=>{e.preventDefault();pointerActive=true;dragMode=false;startClientX=e.clientX;startClientY=e.clientY;points=[point(e)];lastTime=performance.now();try{screen.setPointerCapture(e.pointerId)}catch{}status.textContent='松开即可点击'});
+  screen.addEventListener('pointermove',e=>{if(!pointerActive)return;e.preventDefault();const dx=e.clientX-startClientX,dy=e.clientY-startClientY;if(!dragMode&&Math.abs(dx)>28&&Math.abs(dx)>Math.abs(dy)*1.5){dragMode=true;status.textContent='正在横向拖动…'}if(!dragMode)return;const now=performance.now(),p=point(e,now-lastTime),prev=points[points.length-1];if(!prev||Math.hypot(p.x-prev.x,p.y-prev.y)>3){points.push(p);lastTime=now}});
+  function finishPointer(e,cancelled=false){if(!pointerActive)return;const now=performance.now();const last=point(e,now-lastTime);if(dragMode)points.push(last);pointerActive=false;try{screen.releasePointerCapture(e.pointerId)}catch{}if(cancelled){points=[];status.textContent='操作已取消';refresh();return}if(dragMode&&points.length>=2)send('/drag',{points:points.slice(0,120)});else send('/click',{x:last.x,y:last.y})}
+  screen.addEventListener('pointerup',e=>{e.preventDefault();finishPointer(e)});
+  screen.addEventListener('pointercancel',e=>finishPointer(e,true));
+  window.addEventListener('blur',()=>{if(pointerActive){pointerActive=false;dragMode=false;points=[];status.textContent='操作已取消';refresh()}});
   document.getElementById('type').addEventListener('click',()=>{const text=input.value;if(text){send('/type',{text});input.value=''}});
   document.getElementById('enter').addEventListener('click',()=>send('/key',{key:'Enter'}));
   input.addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('type').click()});
