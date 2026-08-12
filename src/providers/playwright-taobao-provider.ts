@@ -152,7 +152,19 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
         waitUntil: "domcontentloaded",
         timeout: 45_000,
       });
-      await session.page.waitForTimeout(2_500);
+      await session.page.waitForLoadState("load", { timeout: 10_000 }).catch(() => undefined);
+      await session.page
+        .locator(
+          'a[href*="item.taobao.com"], a[href*="detail.tmall.com"], [class*="doubleCardWrapper"], [class*="itemCard"]',
+        )
+        .first()
+        .waitFor({ state: "attached", timeout: 12_000 })
+        .catch(() => undefined);
+      for (let index = 0; index < 3; index += 1) {
+        await session.page.mouse.wheel(0, 700);
+        await session.page.waitForTimeout(700);
+      }
+      await session.page.mouse.wheel(0, -2_100);
       await this.throwIfVerificationRequired(session);
 
       let cards = await this.extractProductCards(session);
@@ -172,6 +184,18 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
         return product;
       });
 
+      const diagnostic =
+        products.length === 0
+          ? await session.page.evaluate(() => ({
+              title: document.title,
+              text: (document.body?.innerText ?? "").replace(/\s+/gu, " ").slice(0, 600),
+            }))
+          : undefined;
+      const screenshot =
+        products.length === 0
+          ? await session.page.screenshot({ type: "png", fullPage: false })
+          : undefined;
+
       return {
         query: input.query,
         provider: "playwright",
@@ -181,7 +205,14 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
         notes: [
           "结果来自当前浏览器会话中的淘宝搜索页面。",
           "淘宝页面结构和个性化推荐会变化；评分或评价数为0表示搜索页没有可靠提供该字段。",
+          ...(products.length === 0
+            ? ["没有解析到商品，已附上当前搜索页面截图和诊断信息；不要声称淘宝没有该商品。"]
+            : []),
         ],
+        currentUrl: session.page.url(),
+        pageTitle: diagnostic?.title,
+        pageTextPreview: diagnostic?.text,
+        screenshotBase64: screenshot?.toString("base64"),
       };
     });
   }
@@ -260,43 +291,76 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
 
   private async extractProductCards(session: BrowserSession): Promise<ExtractedCard[]> {
     return session.page.evaluate(() => {
-      const anchors = Array.from(
-        document.querySelectorAll<HTMLAnchorElement>(
-          'a[href*="item.taobao.com/item.htm"], a[href*="detail.tmall.com/item.htm"]',
-        ),
-      );
       const seen = new Set<string>();
       const results: ExtractedCard[] = [];
 
-      for (const anchor of anchors) {
+      const linkSelector = [
+        'a[href*="item.taobao.com"]',
+        'a[href*="detail.tmall.com"]',
+        'a[href*="click.simba.taobao.com"]',
+        'a[href*="uland.taobao.com"]',
+      ].join(",");
+
+      const hashId = (value: string) => {
+        let hash = 2166136261;
+        for (let index = 0; index < value.length; index += 1) {
+          hash ^= value.charCodeAt(index);
+          hash = Math.imul(hash, 16777619);
+        }
+        return `dom-${(hash >>> 0).toString(36)}`;
+      };
+
+      const itemIdFrom = (url: URL, element: HTMLElement) => {
+        for (const key of ["id", "itemId", "item_id", "auctionId", "nid"]) {
+          const value = url.searchParams.get(key);
+          if (value && /^\d{5,}$/u.test(value)) return value;
+        }
+        const decoded = decodeURIComponent(url.href);
+        const nestedMatch = decoded.match(/(?:[?&]|%3F|%26)(?:id|itemId|item_id|auctionId|nid)(?:=|%3D)(\d{5,})/iu);
+        if (nestedMatch?.[1]) return nestedMatch[1];
+        let current: HTMLElement | null = element;
+        for (let depth = 0; depth < 5 && current; depth += 1) {
+          for (const attribute of ["data-itemid", "data-item-id", "data-nid", "data-id"]) {
+            const value = current.getAttribute(attribute);
+            if (value && /^\d{5,}$/u.test(value)) return value;
+          }
+          current = current.parentElement;
+        }
+        return hashId(url.href);
+      };
+
+      const addCandidate = (anchor: HTMLAnchorElement, preferredContainer?: HTMLElement) => {
         let url: URL;
         try {
           url = new URL(anchor.href, location.href);
         } catch {
-          continue;
+          return;
         }
-        const id = url.searchParams.get("id");
-        if (!id || seen.has(id)) continue;
 
-        let container: HTMLElement | null = anchor;
-        let selectedText = anchor.innerText.trim();
-        for (let depth = 0; depth < 7 && container?.parentElement; depth += 1) {
-          const parent: HTMLElement = container.parentElement;
-          const text = parent.innerText?.trim() ?? "";
-          if (/[¥￥]\s*\d/u.test(text) && text.length >= 15 && text.length <= 1_500) {
-            selectedText = text;
-            container = parent;
-            if (/已售|付款|人购买|包邮/u.test(text)) break;
-          } else if (text.length > 1_500) {
-            break;
-          } else {
-            container = parent;
+        let container: HTMLElement | null = preferredContainer ?? anchor;
+        let selectedText = container.innerText?.trim() || anchor.innerText.trim();
+        if (!preferredContainer) {
+          for (let depth = 0; depth < 8 && container?.parentElement; depth += 1) {
+            const parent: HTMLElement = container.parentElement;
+            const text = parent.innerText?.trim() ?? "";
+            if (/[¥￥]\s*\d/u.test(text) && text.length >= 8 && text.length <= 2_000) {
+              selectedText = text;
+              container = parent;
+              if (/已售|付款|人购买|包邮|店铺/u.test(text)) break;
+            } else if (text.length > 2_000) {
+              break;
+            } else {
+              container = parent;
+            }
           }
         }
 
         const priceMatch = selectedText.match(/[¥￥]\s*(\d+(?:\.\d{1,2})?)/u);
-        if (!priceMatch) continue;
-        const image = (container ?? anchor).querySelector<HTMLImageElement>("img");
+        if (!priceMatch) return;
+        const id = itemIdFrom(url, container ?? anchor);
+        if (seen.has(id)) return;
+
+        const image = (container ?? anchor).querySelector<HTMLImageElement>("img") || anchor.querySelector("img");
         const lines = selectedText
           .split("\n")
           .map((line) => line.trim())
@@ -304,7 +368,7 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
         const title =
           anchor.getAttribute("title") ||
           image?.alt ||
-          lines.find((line) => line.length >= 6 && !/[¥￥]\s*\d/u.test(line)) ||
+          lines.find((line) => line.length >= 5 && !/[¥￥]\s*\d/u.test(line)) ||
           "淘宝商品";
         const salesText = lines.find((line) => /已售|付款|人购买/u.test(line)) ?? "搜索页未提供销量";
         const shippingText = lines.find((line) => /包邮|运费|发货/u.test(line)) ?? "请进入详情页确认配送";
@@ -315,7 +379,7 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
               line !== title &&
               line !== salesText &&
               line.length >= 2 &&
-              line.length <= 30 &&
+              line.length <= 40 &&
               !/[¥￥]\s*\d/u.test(line),
           ) ?? "淘宝店铺";
 
@@ -331,6 +395,24 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
           url: url.toString(),
           imageUrl: image?.currentSrc || image?.src || undefined,
         });
+      };
+
+      const cardSelectors = [
+        '[class*="doubleCardWrapper"]',
+        '[class*="itemCard"]',
+        '[class*="Card--"]',
+        "[data-itemid]",
+        "[data-nid]",
+      ].join(",");
+      for (const card of Array.from(document.querySelectorAll<HTMLElement>(cardSelectors))) {
+        const anchor = card.matches("a")
+          ? (card as HTMLAnchorElement)
+          : card.querySelector<HTMLAnchorElement>(linkSelector);
+        if (anchor) addCandidate(anchor, card);
+      }
+
+      for (const anchor of Array.from(document.querySelectorAll<HTMLAnchorElement>(linkSelector))) {
+        addCandidate(anchor);
       }
       return results.slice(0, 60);
     });
