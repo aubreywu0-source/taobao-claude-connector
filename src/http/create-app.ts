@@ -39,7 +39,7 @@ export function createApp(config: AppConfig, catalog: CatalogService) {
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
   app.get("/health", (_req, res) => {
-    res.json({ ok: true, service: "taobao-claude-connector", version: "0.2.0" });
+    res.json({ ok: true, service: "taobao-claude-connector", version: "0.3.0" });
   });
 
   const auth = requireBearerToken(config);
