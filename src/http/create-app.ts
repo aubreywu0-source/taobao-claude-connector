@@ -39,6 +39,8 @@ export function createApp(config: AppConfig, catalog: CatalogService) {
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
   app.get("/health", (_req, res) => {
+    // This version is intentionally explicit so deployment checks can confirm
+    // Railway has switched traffic to the MTOP search release.
     res.json({ ok: true, service: "taobao-claude-connector", version: "0.3.0" });
   });
 
