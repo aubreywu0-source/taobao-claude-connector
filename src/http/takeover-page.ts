@@ -15,7 +15,7 @@ export const takeoverPageHtml = `<!doctype html>
   </style>
 </head>
 <body><main>
-  <div class="notice"><strong>这是临时人工验证页面。</strong><br>直接点击下方淘宝画面。需要短信验证码时，在这里输入；不要把验证码发给 Claude。登录成功后此页面会自动失效。</div>
+  <div class="notice"><strong>这是临时人工验证页面。</strong><br>直接点击或拖动下方淘宝画面。需要短信验证码时，在这里输入；不要把验证码发给 Claude。操作完成后请让 Claude 关闭淘宝会话，此链接最迟60分钟失效。</div>
   <img id="screen" alt="淘宝验证页面">
   <div class="controls">
     <div class="row"><input id="text" inputmode="numeric" autocomplete="one-time-code" placeholder="点击淘宝输入框后，在这里输入验证码"><button id="type">输入</button><button id="enter" class="secondary">确定</button></div>
@@ -25,7 +25,7 @@ export const takeoverPageHtml = `<!doctype html>
 <script>
   const screen=document.getElementById('screen'),input=document.getElementById('text'),status=document.getElementById('status');
   let busy=false,pointerActive=false,dragMode=false,points=[],lastTime=0,startClientX=0,startClientY=0;
-  function refresh(){if(!busy&&!pointerActive)screen.src=location.pathname+'/screenshot?t='+Date.now()}
+  async function refresh(){if(busy||pointerActive)return;try{const r=await fetch(location.pathname+'/screenshot?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error(await r.text());const blob=await r.blob(),old=screen.dataset.objectUrl;if(old)URL.revokeObjectURL(old);const url=URL.createObjectURL(blob);screen.dataset.objectUrl=url;screen.src=url;status.textContent='页面已更新';}catch(e){status.textContent='画面加载失败：'+e.message}}
   async function send(path,body){busy=true;status.textContent='正在操作…';try{const r=await fetch(location.pathname+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw new Error(await r.text());status.textContent='操作完成';}catch(e){status.textContent='操作失败：'+e.message;}finally{busy=false;setTimeout(refresh,300)}}
   function point(e,delayMs=0){const r=screen.getBoundingClientRect();return{x:(e.clientX-r.left)*1280/r.width,y:(e.clientY-r.top)*900/r.height,delayMs}}
   screen.addEventListener('pointerdown',e=>{e.preventDefault();pointerActive=true;dragMode=false;startClientX=e.clientX;startClientY=e.clientY;points=[point(e)];lastTime=performance.now();try{screen.setPointerCapture(e.pointerId)}catch{}status.textContent='松开即可点击'});
@@ -37,6 +37,6 @@ export const takeoverPageHtml = `<!doctype html>
   document.getElementById('type').addEventListener('click',()=>{const text=input.value;if(text){send('/type',{text});input.value=''}});
   document.getElementById('enter').addEventListener('click',()=>send('/key',{key:'Enter'}));
   input.addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('type').click()});
-  screen.addEventListener('error',()=>{status.textContent='页面正在刷新，或登录已经完成。'});
+  screen.addEventListener('error',()=>{status.textContent='画面加载失败，请查看上方提示。'});
   refresh();setInterval(refresh,2500);
 </script></body></html>`;
