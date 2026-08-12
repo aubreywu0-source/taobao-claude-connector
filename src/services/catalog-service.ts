@@ -43,6 +43,16 @@ export class CatalogService {
     return this.provider.takeoverClick(browserSessionId, x, y);
   }
 
+  takeoverDrag(
+    browserSessionId: string,
+    points: Array<{ x: number; y: number; delayMs: number }>,
+  ) {
+    if (!this.provider.takeoverDrag) {
+      throw new Error("当前 Provider 不支持拖动操作。");
+    }
+    return this.provider.takeoverDrag(browserSessionId, points);
+  }
+
   takeoverType(browserSessionId: string, text: string) {
     if (!this.provider.takeoverType) {
       throw new Error("当前 Provider 不支持人工验证页面。");
