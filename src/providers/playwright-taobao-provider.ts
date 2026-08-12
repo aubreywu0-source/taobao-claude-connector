@@ -283,13 +283,13 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
 
   private async isAuthenticated(session: BrowserSession): Promise<boolean> {
     const cookies = await session.context.cookies([HOME_URL]);
-    return hasAuthenticatedTaobaoCookies(cookies);
+    if (!hasAuthenticatedTaobaoCookies(cookies)) return false;
+    // Taobao can set account identity cookies before its secondary verification
+    // page is completed. Do not close the human takeover page at that point.
+    return !(await this.isVerificationPage(session));
   }
 
   private async assertTakeoverAllowed(session: BrowserSession) {
-    if (await this.isAuthenticated(session)) {
-      throw new Error("淘宝已经登录，人工验证页面已自动关闭。");
-    }
     const hostname = new URL(session.page.url()).hostname.toLowerCase();
     const allowed =
       hostname === "taobao.com" ||
@@ -299,6 +299,21 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
       hostname === "alicdn.com" ||
       hostname.endsWith(".alicdn.com");
     if (!allowed) throw new Error("当前页面不是受信任的淘宝验证页面。");
+    if ((await this.isAuthenticated(session)) && !(await this.isVerificationPage(session))) {
+      throw new Error("淘宝已经登录，人工验证页面已自动关闭。");
+    }
+  }
+
+  private async isVerificationPage(session: BrowserSession) {
+    const url = session.page.url().toLowerCase();
+    if (/login|passport|verify|security|member\/login/u.test(url)) return true;
+    const text = await session.page
+      .locator("body")
+      .innerText({ timeout: 3_000 })
+      .catch(() => "");
+    return /验证身份|手机验证码|拍摄脸部|安全验证|滑动验证|请输入验证码|立即验证|本人操作/u.test(
+      text,
+    );
   }
 
   private async throwIfVerificationRequired(session: BrowserSession) {
