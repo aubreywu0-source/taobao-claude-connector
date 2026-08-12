@@ -101,6 +101,44 @@ export function createApp(config: AppConfig, catalog: CatalogService) {
     }
   });
 
+  app.post(`${takeoverPath}/drag`, async (req, res) => {
+    const browserSessionId = sessionIdFrom(req);
+    const rawPoints = Array.isArray(req.body?.points) ? req.body.points : [];
+    const points = rawPoints.map((point: unknown) => {
+      const value = point as Record<string, unknown>;
+      return {
+        x: Number(value.x),
+        y: Number(value.y),
+        delayMs: Number(value.delayMs),
+      };
+    });
+    const validPoints =
+      points.length >= 2 &&
+      points.length <= 120 &&
+      points.every(
+        (point: { x: number; y: number; delayMs: number }) =>
+          Number.isFinite(point.x) &&
+          Number.isFinite(point.y) &&
+          Number.isFinite(point.delayMs) &&
+          point.x >= 0 &&
+          point.x <= 1280 &&
+          point.y >= 0 &&
+          point.y <= 900 &&
+          point.delayMs >= 0 &&
+          point.delayMs <= 500,
+      );
+    if (!validSessionId(browserSessionId) || !validPoints) {
+      res.status(400).json({ error: "invalid input" });
+      return;
+    }
+    try {
+      await catalog.takeoverDrag(browserSessionId, points);
+      res.json({ ok: true });
+    } catch (error) {
+      sendTakeoverError(res, error);
+    }
+  });
+
   app.post(`${takeoverPath}/type`, async (req, res) => {
     const browserSessionId = sessionIdFrom(req);
     const text = typeof req.body?.text === "string" ? req.body.text : "";
