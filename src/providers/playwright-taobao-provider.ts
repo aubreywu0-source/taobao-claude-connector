@@ -12,10 +12,10 @@ import {
   BrowserSessionManager,
   type BrowserSession,
 } from "./playwright/browser-session-manager.js";
+import { searchTaobaoMtop } from "./playwright/mtop-taobao-search.js";
 
 const LOGIN_URL = "https://login.taobao.com/member/login.jhtml";
 const HOME_URL = "https://www.taobao.com/";
-const SEARCH_URL = "https://s.taobao.com/search";
 
 type ExtractedCard = {
   id: string;
@@ -164,56 +164,17 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
       throw new Error("真实淘宝搜索需要 browser_session_id。请先调用 start_taobao_login。 ");
     }
     return this.sessions.runExclusive(input.browserSessionId, async (session) => {
-      if (!(await this.isAuthenticated(session))) {
+      const cookies = await session.context.cookies();
+      if (!hasAuthenticatedTaobaoCookies(cookies)) {
         throw new Error("淘宝尚未登录。请先扫码并调用 check_taobao_login。 ");
       }
-
-      const searchUrl = new URL(SEARCH_URL);
-      searchUrl.searchParams.set("q", input.query);
-      await session.page.goto(searchUrl.toString(), {
-        waitUntil: "domcontentloaded",
-        timeout: 45_000,
-      });
-      let searchReady = await this.waitForSearchResults(session, 20_000);
-      if (!searchReady) {
-        await session.page.reload({ waitUntil: "domcontentloaded", timeout: 45_000 });
-        searchReady = await this.waitForSearchResults(session, 10_000);
-      }
-      for (let index = 0; index < 3; index += 1) {
-        await session.page.mouse.wheel(0, 700);
-        await session.page.waitForTimeout(700);
-      }
-      await session.page.mouse.wheel(0, -2_100);
-      await this.throwIfVerificationRequired(session);
-
-      let cards = await this.extractProductCards(session);
-      cards = this.applyFilters(cards, input).slice(0, input.limit ?? 10);
-      const products = cards.map((card): Product => {
-        const product: Product = {
-          ...card,
-          shopType: card.url.includes("tmall.com") ? "tmall" : "taobao",
-          rating: 0,
-          reviewCount: 0,
-          tags: [],
-          materials: [],
-          colors: [],
-          source: "taobao-web",
-        };
-        session.products.set(product.id, product);
-        return product;
-      });
-
-      const diagnostic =
-        products.length === 0
-          ? await session.page.evaluate(() => ({
-              title: document.title,
-              text: (document.body?.innerText ?? "").replace(/\s+/gu, " ").slice(0, 600),
-            }))
-          : undefined;
-      const screenshot =
-        products.length === 0
-          ? await session.page.screenshot({ type: "png", fullPage: false })
-          : undefined;
+      let products = await searchTaobaoMtop(
+        session.context,
+        input.query,
+        Math.max(input.limit ?? 10, 24),
+      );
+      products = this.applyProductFilters(products, input).slice(0, input.limit ?? 10);
+      for (const product of products) session.products.set(product.id, product);
 
       return {
         query: input.query,
@@ -222,16 +183,14 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
         total: products.length,
         products,
         notes: [
-          "结果来自当前浏览器会话中的淘宝搜索页面。",
-          "淘宝页面结构和个性化推荐会变化；评分或评价数为0表示搜索页没有可靠提供该字段。",
+          "结果通过当前已登录浏览器会话中的淘宝搜索数据接口读取，不依赖搜索网页的动态卡片。",
+          "登录 Cookie 只保存在服务器浏览器会话中，不会返回给 Claude。",
+          "评分或评价数为0表示淘宝搜索数据没有可靠提供该字段。",
           ...(products.length === 0
-            ? ["没有解析到商品，已附上当前搜索页面截图和诊断信息；不要声称淘宝没有该商品。"]
+            ? ["淘宝这次没有返回可识别的商品；不要直接断言淘宝没有该商品。"]
             : []),
         ],
-        currentUrl: session.page.url(),
-        pageTitle: diagnostic?.title,
-        pageTextPreview: diagnostic?.text,
-        screenshotBase64: screenshot?.toString("base64"),
+        currentUrl: "https://s.taobao.com/search",
       };
     });
   }
@@ -483,6 +442,24 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
     const sort = input.sort ?? "relevance";
     if (sort === "price_asc") filtered = filtered.sort((a, b) => a.priceCny - b.priceCny);
     if (sort === "price_desc") filtered = filtered.sort((a, b) => b.priceCny - a.priceCny);
+    return filtered;
+  }
+
+  private applyProductFilters(products: Product[], input: SearchProductsInput): Product[] {
+    const negative = (input.negativeKeywords ?? []).map((item) => item.toLowerCase());
+    let filtered = products.filter((product) => {
+      if (input.minPrice !== undefined && product.priceCny < input.minPrice) return false;
+      if (input.maxPrice !== undefined && product.priceCny > input.maxPrice) return false;
+      if (input.shopType && input.shopType !== "any" && product.shopType !== input.shopType) {
+        return false;
+      }
+      const text = `${product.title} ${product.shopName}`.toLowerCase();
+      return !negative.some((keyword) => text.includes(keyword));
+    });
+    const sort = input.sort ?? "relevance";
+    if (sort === "price_asc") filtered = filtered.sort((a, b) => a.priceCny - b.priceCny);
+    if (sort === "price_desc") filtered = filtered.sort((a, b) => b.priceCny - a.priceCny);
+    if (sort === "rating_desc") filtered = filtered.sort((a, b) => b.rating - a.rating);
     return filtered;
   }
 

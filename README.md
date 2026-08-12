@@ -2,14 +2,14 @@
 
 一个面向 Claude 网页端、Claude Desktop Chat 和 Claude 手机端的远程 MCP Connector。它可以启动真实浏览器、显示淘宝扫码登录页面，并在登录后搜索、读取和对比实时淘宝商品。
 
-## 当前版本：0.2.0
+## 当前版本：0.3.0
 
 已实现：
 
 - Streamable HTTP Remote MCP 服务；
 - Playwright 持久化 Chromium 会话；
 - 淘宝扫码登录截图与登录状态检查；
-- 实时淘宝搜索页读取；
+- 登录后通过淘宝 MTOP 搜索数据读取实时商品，不解析动态搜索页；
 - 商品详情读取与候选商品对比；
 - 独立会话 ID、自动过期与手动关闭；
 - 确定性的模拟 Provider 和自动化测试；
@@ -17,7 +17,7 @@
 
 当前限制：
 
-- 淘宝页面会频繁改版，首次部署后需要用真实页面校准提取规则；
+- 淘宝仍可能调整 MTOP 返回字段，需要用真实登录会话进行回归测试；
 - 淘宝可能要求滑动或其他人工安全验证，本项目不会绕过验证码；
 - 当前浏览器会话依靠进程内会话表，适合单实例个人测试；
 - 还没有 OAuth 用户映射、MCP App 商品卡片、购物车或订单功能；
@@ -64,7 +64,7 @@ npm run check
 3. Claude 调用 `start_taobao_login`，聊天里显示登录页面截图。
 4. 用淘宝 App 扫码。同一部手机上可以先保存截图，再从淘宝扫一扫的相册中识别。
 5. Claude 调用 `check_taobao_login`。
-6. 登录成功后，Claude 把 `browser_session_id` 传给搜索、详情与对比工具。
+6. 登录成功后，Claude 把 `browser_session_id` 传给搜索工具；搜索请求在登录浏览器中调用淘宝 MTOP，不再打开容易白屏或触发滑块的搜索页。
 7. 使用完毕后调用 `close_taobao_session`。
 
 浏览器会话默认 60 分钟无操作后过期。可使用 `BROWSER_SESSION_TTL_MINUTES` 调整。
@@ -119,7 +119,8 @@ TAOBAO_PROVIDER=mock
 ## 代码结构
 
 - `src/mcp/create-server.ts`：Claude 可见的工具协议；
-- `src/providers/playwright-taobao-provider.ts`：真实淘宝页面操作与提取；
+- `src/providers/playwright-taobao-provider.ts`：真实淘宝登录、详情页与商品会话管理；
+- `src/providers/playwright/mtop-taobao-search.ts`：登录后 MTOP 搜索与商品字段转换；
 - `src/providers/playwright/browser-session-manager.ts`：隔离浏览器会话；
 - `src/providers/mock-taobao-provider.ts`：测试数据；
 - `src/http/create-app.ts`：Remote MCP HTTP 入口。

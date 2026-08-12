@@ -17,7 +17,7 @@ export function createMcpServer(
 ): McpServer {
   const server = new McpServer({
     name: "taobao-shopping-connector",
-    version: "0.2.0",
+    version: "0.3.0",
     title: "淘宝购物助手",
   });
 
@@ -33,13 +33,13 @@ export function createMcpServer(
       toolResult(
         {
           ok: true,
-          version: "0.2.0",
+          version: "0.3.0",
           provider: config.TAOBAO_PROVIDER,
           mockData: config.TAOBAO_PROVIDER === "mock",
           taobaoLogin: config.TAOBAO_PROVIDER === "playwright" ? "available" : "not_required",
           capabilities:
             config.TAOBAO_PROVIDER === "playwright"
-              ? ["qr_login", "live_search", "product_details", "compare", "close_session"]
+              ? ["qr_login", "mtop_live_search", "product_details", "compare", "close_session"]
               : ["search", "product_details", "compare"],
         },
         "淘宝 Connector 正常运行。",
@@ -167,7 +167,7 @@ export function createMcpServer(
     {
       title: "搜索淘宝商品",
       description:
-        "根据自然语言关键词、预算、排除词、偏好和店铺类型搜索淘宝商品。适合用户要求找商品、逛淘宝或给出购物推荐时调用。",
+        "使用已登录浏览器会话中的淘宝实时搜索数据，根据关键词、预算、排除词和店铺类型找商品；不依赖搜索网页截图或动态 DOM。适合用户要求找商品、逛淘宝或给出购物推荐时调用。",
       inputSchema: {
         browser_session_id: z
           .string()

@@ -15,7 +15,7 @@ export type Product = {
   colors: string[];
   url: string;
   imageUrl?: string;
-  source: "mock" | "taobao-web";
+  source: "mock" | "taobao-web" | "taobao-mtop";
 };
 
 export type SearchProductsInput = {
