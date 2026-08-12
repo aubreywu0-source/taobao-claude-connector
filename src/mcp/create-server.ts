@@ -208,7 +208,26 @@ export function createMcpServer(
           sort: input.sort,
           limit: input.limit,
         });
-        return toolResult(result, `找到 ${result.total} 个候选商品。`);
+        const serializableResult = {
+          ...result,
+          screenshotBase64: undefined,
+        };
+        const content: Array<
+          | { type: "text"; text: string }
+          | { type: "image"; data: string; mimeType: string }
+        > = [
+          {
+            type: "text",
+            text: `找到 ${result.total} 个候选商品。\n\n${JSON.stringify(serializableResult, null, 2)}`,
+          },
+        ];
+        if (result.screenshotBase64) {
+          content.push({ type: "image", data: result.screenshotBase64, mimeType: "image/png" });
+        }
+        return {
+          content,
+          structuredContent: serializableResult,
+        };
       } catch (error) {
         return {
           isError: true,
