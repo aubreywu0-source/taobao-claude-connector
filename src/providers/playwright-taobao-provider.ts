@@ -299,9 +299,6 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
       hostname === "alicdn.com" ||
       hostname.endsWith(".alicdn.com");
     if (!allowed) throw new Error("当前页面不是受信任的淘宝验证页面。");
-    if ((await this.isAuthenticated(session)) && !(await this.isVerificationPage(session))) {
-      throw new Error("淘宝已经登录，人工验证页面已自动关闭。");
-    }
   }
 
   private async isVerificationPage(session: BrowserSession) {
