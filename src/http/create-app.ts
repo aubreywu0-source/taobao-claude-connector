@@ -57,7 +57,7 @@ export function createApp(config: AppConfig, catalog: CatalogService) {
       .set({
         "Cache-Control": "no-store",
         "Content-Security-Policy":
-          "default-src 'none'; img-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
+          "default-src 'none'; img-src 'self' blob:; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
         "Referrer-Policy": "no-referrer",
         "X-Frame-Options": "DENY",
       })
