@@ -152,14 +152,11 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
         waitUntil: "domcontentloaded",
         timeout: 45_000,
       });
-      await session.page.waitForLoadState("load", { timeout: 10_000 }).catch(() => undefined);
-      await session.page
-        .locator(
-          'a[href*="item.taobao.com"], a[href*="detail.tmall.com"], [class*="doubleCardWrapper"], [class*="itemCard"]',
-        )
-        .first()
-        .waitFor({ state: "attached", timeout: 12_000 })
-        .catch(() => undefined);
+      let searchReady = await this.waitForSearchResults(session, 20_000);
+      if (!searchReady) {
+        await session.page.reload({ waitUntil: "domcontentloaded", timeout: 45_000 });
+        searchReady = await this.waitForSearchResults(session, 10_000);
+      }
       for (let index = 0; index < 3; index += 1) {
         await session.page.mouse.wheel(0, 700);
         await session.page.waitForTimeout(700);
@@ -287,6 +284,27 @@ export class PlaywrightTaobaoProvider implements CatalogProvider {
     if (/安全验证|滑动验证|请输入验证码|访问过于频繁/u.test(text)) {
       throw new Error("淘宝要求人工完成安全验证。请稍后重试；Connector 不会绕过验证码。 ");
     }
+  }
+
+  private async waitForSearchResults(session: BrowserSession, timeout: number) {
+    await session.page.waitForLoadState("load", { timeout: 5_000 }).catch(() => undefined);
+    return session.page
+      .waitForFunction(
+        () => {
+          const text = document.body?.innerText ?? "";
+          const hasPrice = /[¥￥]\s*\d/u.test(text);
+          const hasCards = Boolean(
+            document.querySelector(
+              'a[href*="item.taobao.com"], a[href*="detail.tmall.com"], [class*="doubleCardWrapper"], [class*="itemCard"], [data-itemid], [data-nid]',
+            ),
+          );
+          return text.length > 200 && hasPrice && hasCards;
+        },
+        undefined,
+        { timeout, polling: 500 },
+      )
+      .then(() => true)
+      .catch(() => false);
   }
 
   private async extractProductCards(session: BrowserSession): Promise<ExtractedCard[]> {
